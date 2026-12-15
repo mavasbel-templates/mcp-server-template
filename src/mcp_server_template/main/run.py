@@ -1,22 +1,134 @@
-"""mcp-main: environment parsing and process wiring."""
+"""mcp-main: composition root. The only module that reads the environment."""
 
 from __future__ import annotations
 
 import os
+import sys
 from collections.abc import Mapping
+from pathlib import Path
+
+from mcp.server import MCPServer
+
+from ..application.ports import CompletionPort, LocalePort, ObjectStorePort, SecretsPort, StorePort
+from ..application.tools import Ports, Settings, Tools
+from ..domain.errors import AppError, BadInputError
+from ..domain.messages import EN
+from ..infrastructure.audit import StderrAuditLog
+from ..infrastructure.clock import SystemClock
+from ..infrastructure.env_file_secrets import EnvFileSecrets
+from ..infrastructure.file_object_store import FileObjectStore
+from ..infrastructure.file_store import FileStore
+from ..infrastructure.fixture_completion import FixtureCompletion
+from ..infrastructure.hmac_jwt_verifier import HmacJwtVerifier
+from ..infrastructure.http_completion import HttpCompletion
+from ..infrastructure.json_file_locale import JsonFileLocale
+from ..infrastructure.memory_locale import MemoryLocale
+from ..infrastructure.memory_object_store import MemoryObjectStore
+from ..infrastructure.memory_store import MemoryStore
+from ..infrastructure.server import build_server
+from ..infrastructure.sqlite_sql import SqliteSql
+from ..infrastructure.vault_shape_secrets import VaultShapeSecrets
+
+PACKAGE = Path(__file__).resolve().parent.parent
+# Default paths are constants: on case-insensitive file systems a case mutant of a path
+# literal opens the same file, so tests could not tell the two apart.
+DEFAULT_LOCALE_DIR = str(PACKAGE / "locales")
+DEFAULT_FIXTURE = str(PACKAGE / "fixtures" / "completion.jsonl")
+DEFAULT_SECRETS_FILE = ".env"
+SEED_NOTES = {"notes/welcome": b"placeholder note"}
 
 
-def config_from_env(env: Mapping[str, str]) -> tuple[bool, str]:
-    allow_write = env.get("MCP_ALLOW_WRITE") == "1"
-    token = env.get("MCP_WRITE_TOKEN", "")
-    return allow_write, token
+def choice(env: Mapping[str, str], name: str, options: tuple[str, ...]) -> str:
+    """The first option is the default."""
+    value = env.get(name, options[0])
+    if value not in options:
+        raise BadInputError("config.invalid", name=name)
+    return value
+
+
+def required(env: Mapping[str, str], name: str) -> str:
+    value = env.get(name)
+    if not value:
+        raise BadInputError("config.missing", name=name)
+    return value
+
+
+def split_list(raw: str | None) -> list[str]:
+    return [item.strip() for item in raw.split(",") if item.strip()] if raw else []
+
+
+def build_locale(env: Mapping[str, str]) -> LocalePort:
+    if choice(env, "LOCALE_BACKEND", ("file", "memory")) == "memory":
+        return MemoryLocale({"en": EN})
+    return JsonFileLocale(Path(env.get("LOCALE_DIR", DEFAULT_LOCALE_DIR)))
+
+
+def build_store(env: Mapping[str, str]) -> StorePort:
+    if choice(env, "STORE_BACKEND", ("memory", "file")) == "file":
+        return FileStore(Path(required(env, "STORE_ROOT")))
+    return MemoryStore(SEED_NOTES)
+
+
+def build_secrets(env: Mapping[str, str], audit: StderrAuditLog) -> SecretsPort:
+    path = Path(env.get("SECRETS_FILE", DEFAULT_SECRETS_FILE))
+    if choice(env, "SECRETS_BACKEND", ("envfile", "vault-shape")) == "vault-shape":
+        return VaultShapeSecrets(path, split_list(env.get("SECRETS_ALLOWED_PATHS")), audit)
+    return EnvFileSecrets(path)
+
+
+def build_objects(env: Mapping[str, str]) -> ObjectStorePort:
+    if choice(env, "OBJECT_BACKEND", ("memory", "file")) == "file":
+        return FileObjectStore(Path(required(env, "OBJECT_ROOT")))
+    return MemoryObjectStore()
+
+
+def build_completion(env: Mapping[str, str]) -> CompletionPort:
+    if choice(env, "LLM_BACKEND", ("fixture", "http")) == "http":
+        try:
+            timeout = float(env.get("LLM_TIMEOUT", "30"))
+        except ValueError as error:
+            raise BadInputError("config.invalid", name="LLM_TIMEOUT") from error
+        return HttpCompletion(required(env, "LLM_URL"), timeout)
+    return FixtureCompletion(Path(env.get("LLM_FIXTURE", DEFAULT_FIXTURE)))
+
+
+def build_tools(env: Mapping[str, str]) -> Tools:
+    audit = StderrAuditLog()
+    secrets = build_secrets(env, audit)
+    token_secret = env.get("TOKEN_SECRET", "TOKEN_HMAC_SECRET")
+    ports = Ports(
+        store=build_store(env),
+        audit=audit,
+        locale=build_locale(env),
+        secrets=secrets,
+        objects=build_objects(env),
+        sql=SqliteSql(env.get("SQL_DATABASE", ":memory:")),
+        verifier=HmacJwtVerifier(
+            lambda: secrets.get(token_secret),
+            env.get("TOKEN_ISSUER", "mcp-server-template"),
+            env.get("TOKEN_AUDIENCE", "mcp-server-template"),
+            SystemClock(),
+        ),
+        completion=build_completion(env),
+    )
+    settings = Settings(
+        allow_write=env.get("MCP_ALLOW_WRITE") == "1",
+        write_token_secret=env.get("MCP_WRITE_TOKEN_SECRET", "MCP_WRITE_TOKEN"),
+        locales=tuple(env[name] for name in ("APP_LOCALE", "LC_ALL", "LANG") if env.get(name)),
+        model=env.get("LLM_MODEL", "fixture-model"),
+    )
+    return Tools(ports, settings)
+
+
+def build(env: Mapping[str, str]) -> MCPServer:
+    return build_server(build_tools(env))
 
 
 def main(env: Mapping[str, str] | None = None) -> int:
-    from ..infrastructure.server import build_server
-
-    allow_write, token = config_from_env(
-        os.environ if env is None else env  # pragma: no mutate (None means os.environ)
-    )
-    build_server(allow_write=allow_write, write_token=token).run()
+    try:
+        server = build(os.environ if env is None else env)
+    except AppError as error:
+        print(f"error {error.exit_code}: {error.key} {error.params}", file=sys.stderr)
+        return error.exit_code
+    server.run()
     return 0

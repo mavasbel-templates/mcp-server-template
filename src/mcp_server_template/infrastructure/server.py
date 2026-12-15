@@ -1,38 +1,51 @@
-"""mcp-infrastructure: MCPServer transport. Read-only tools by default."""
+"""mcp-infrastructure: inbound MCP adapter. Registers the tools; read-only tools by default."""
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Callable
+from typing import Any
+
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from ..application.tools import Tools
-from ..domain.notes import Note
-from .memory import InMemoryNoteStore, StderrAuditLog
+from ..application.tools import ToolFailure, Tools
+
+READ = ToolAnnotations(read_only_hint=True, idempotent_hint=True)
+WRITE = ToolAnnotations(read_only_hint=False, idempotent_hint=True)
+WRITE_ONCE = ToolAnnotations(read_only_hint=False, idempotent_hint=False)
 
 
-def build_server(
-    *,
-    allow_write: bool = False,
-    write_token: str = "",
-) -> MCPServer:
-    store = InMemoryNoteStore([Note(name="welcome", text="placeholder note")])
-    tools = Tools(
-        store,
-        StderrAuditLog(),
-        allow_write=allow_write,
-        write_token=write_token,
-    )
+def guarded(tool: Callable[..., Any]) -> Callable[..., Any]:
+    """Turn a ToolFailure into an MCP ToolError so its localised message reaches the client."""
+
+    @functools.wraps(tool)
+    def call(*args: Any, **kwargs: Any) -> Any:
+        try:
+            return tool(*args, **kwargs)
+        except ToolFailure as failure:
+            raise ToolError(str(failure)) from failure
+
+    return call
+
+
+def build_server(tools: Tools) -> MCPServer:
     server = MCPServer("mcp-server-template")
-    server.tool(
-        title="List notes",
-        annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True),
-    )(tools.list_notes)
-    server.tool(
-        title="Read note",
-        annotations=ToolAnnotations(read_only_hint=True, idempotent_hint=True),
-    )(tools.read_note)
-    server.tool(
-        title="Write note (gated)",
-        annotations=ToolAnnotations(read_only_hint=False, idempotent_hint=True),
-    )(tools.write_note)
+    registrations: list[tuple[Callable[..., Any], str, ToolAnnotations]] = [
+        (tools.greet, "Greet", READ),
+        (tools.list_notes, "List notes", READ),
+        (tools.read_note, "Read note", READ),
+        (tools.write_note, "Write note (gated)", WRITE),
+        (tools.delete_note, "Delete note (gated)", WRITE),
+        (tools.secret_status, "Secret status (masked)", READ),
+        (tools.put_object, "Put object (gated)", WRITE),
+        (tools.get_object, "Get object", READ),
+        (tools.sql_query, "SQL query (read-only)", READ),
+        (tools.sql_execute, "SQL execute (gated)", WRITE_ONCE),
+        (tools.verify_token, "Verify token", READ),
+        (tools.complete, "Complete", READ),
+    ]
+    for tool, title, hints in registrations:
+        server.tool(title=title, annotations=hints)(guarded(tool))
     return server

@@ -1,0 +1,1 @@
+{"match": "hello", "response": {"text": "Hello from the fixture.", "stop_reason": "end_turn", "usage": {"input_tokens": 1, "output_tokens": 4}}}

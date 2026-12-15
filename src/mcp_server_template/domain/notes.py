@@ -2,37 +2,38 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import hmac
+
+from .errors import BadInputError, ComplianceError, MissingError
+from .keys import validate_key
+
+NOTES_PREFIX = "notes/"
 
 
-class NoteNotFoundError(LookupError):
+class NoteNotFoundError(MissingError):
     """A requested note does not exist (UC-MCP-N1)."""
 
 
-class WriteDeniedError(PermissionError):
+class WriteDeniedError(ComplianceError):
     """A write was attempted without write access or a valid token."""
 
 
-@dataclass(frozen=True)
-class Note:
-    name: str
-    text: str
-
-
-def validate_name(name: str) -> str:
-    if not isinstance(name, str):
-        raise TypeError("name must be a string")
+def note_key(name: str) -> str:
     trimmed = name.strip()
-    if not trimmed:
-        raise ValueError("name must not be empty or blank")
-    if "/" in trimmed or "\\" in trimmed:
-        raise ValueError("name must not contain path separators")
-    return trimmed
+    if "/" in trimmed:
+        raise BadInputError("note.name_invalid", name=trimmed)
+    return NOTES_PREFIX + validate_key(trimmed)
 
 
-def authorize_write(allow_write: bool, expected_token: str, provided_token: str) -> None:
+def note_name(key: str) -> str:
+    return key.removeprefix(NOTES_PREFIX)
+
+
+def authorize_write(allow_write: bool, expected_token: str | None, provided_token: str) -> None:
     # Read-only is the default; both the environment switch and the token must agree.
     if not allow_write:
-        raise WriteDeniedError("server is read-only by default")
-    if not expected_token or provided_token != expected_token:
-        raise WriteDeniedError("missing or invalid confirm token")
+        raise WriteDeniedError("write.read_only")
+    if not expected_token or not hmac.compare_digest(
+        expected_token.encode(), provided_token.encode()
+    ):
+        raise WriteDeniedError("write.bad_token")

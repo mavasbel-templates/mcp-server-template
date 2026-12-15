@@ -19,7 +19,29 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy --strict src tests
-      - run: uv run coverage run -m pytest
-      - run: uv run coverage report
-      - run: npx -y @modelcontextprotocol/inspector@2.19.0 --cli "uv run mcp-server-template" --method tools/list
+      - run: uv run python scripts/check_arch.py
+      - name: unit tier, 100 % line+branch
+        run: |
+          uv run coverage erase
+          TEST_TIER=unit uv run coverage run -m pytest
+          uv run coverage report
+      - name: component tier
+        run: TEST_TIER=component uv run pytest
+      - name: live tier
+        run: TEST_TIER=live uv run pytest
+      - name: e2e tier, 100 % line+branch
+        run: |
+          uv run coverage erase
+          TEST_TIER=e2e uv run coverage run -m pytest
+          uv run coverage report
+      - name: mutation, unit tier alone
+        run: bash scripts/mutation.sh unit
+      - name: mutation, e2e tier alone
+        run: bash scripts/mutation.sh e2e
+      - run: npx -y @modelcontextprotocol/inspector@2.19.0 --cli uv run mcp-server-template --method tools/list
+      - name: server.json schema
+        run: |
+          curl -fsSL -o /tmp/mcp-publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz"
+          tar -xzf /tmp/mcp-publisher.tar.gz -C /tmp mcp-publisher
+          /tmp/mcp-publisher validate server.json
       - run: bash scripts/check_secrets.sh
