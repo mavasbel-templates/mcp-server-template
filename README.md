@@ -29,16 +29,19 @@ Every attempt writes one `audit ...` line to stderr. Every tool takes an optiona
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 2 | bad input: invalid key, bucket, name, token format, malformed file or JSON, missing placeholder |
-| 3 | missing resource: note, object, secret, translation, file, store root, endpoint, timeout |
+| 2 | bad input: invalid key, bucket, name, token format, malformed file or JSON, missing placeholder, invalid configuration value |
+| 3 | missing resource or configuration: note, object, secret, translation, file, store root, endpoint, timeout, required environment variable |
 | 4 | compliance: write denied, secret path denied (audited), token rejected |
 
-Startup configuration errors make the process exit with the same codes.
+Startup errors print one line `error: <message>` to stderr in English and exit with
+code 2 (invalid configuration), 3 (missing configuration or resource) or 4 (compliance).
 Messages never contain a secret value.
 
 ## Configuration
 
-All variables are optional; `.env.example` lists them. The first value is the default.
+Variables marked required below must be set to a non-empty value for the selected
+backend; the others are optional and `.env.example` lists them. The first value is the
+default.
 
 | Variable | Values |
 |---|---|
@@ -46,12 +49,12 @@ All variables are optional; `.env.example` lists them. The first value is the de
 | `MCP_WRITE_TOKEN_SECRET` | secret name of the write token (`MCP_WRITE_TOKEN`) |
 | `APP_LOCALE`, `LC_ALL`, `LANG` | preferred locales, in this order, after the tool `locale` argument |
 | `LOCALE_BACKEND` | `file` (`LOCALE_DIR`, default the shipped `locales/`) or `memory` (built-in English) |
-| `STORE_BACKEND` | `memory` (seeded `welcome` note) or `file` (`STORE_ROOT` required) |
+| `STORE_BACKEND` | `memory` (seeded `welcome` note) or `file` (`STORE_ROOT` required for `file`) |
 | `SECRETS_BACKEND` | `envfile` or `vault-shape`; `SECRETS_FILE` (`.env`); `SECRETS_ALLOWED_PATHS` (comma list) |
-| `OBJECT_BACKEND` | `memory` or `file` (`OBJECT_ROOT` required) |
+| `OBJECT_BACKEND` | `memory` or `file` (`OBJECT_ROOT` required for `file`) |
 | `SQL_DATABASE` | sqlite path (`:memory:`) |
 | `TOKEN_SECRET`, `TOKEN_ISSUER`, `TOKEN_AUDIENCE` | HS256 key secret name (`TOKEN_HMAC_SECRET`), expected `iss` and `aud` (`mcp-server-template`) |
-| `LLM_BACKEND` | `fixture` (`LLM_FIXTURE`, default the shipped transcript) or `http` (`LLM_URL` required, `LLM_TIMEOUT` seconds, `30`) |
+| `LLM_BACKEND` | `fixture` (`LLM_FIXTURE`, default the shipped transcript) or `http` (`LLM_URL` required, `LLM_TIMEOUT` required in seconds, no default) |
 | `LLM_MODEL` | model name sent to the provider (`fixture-model`) |
 
 A vault-shape secrets file mirrors a KV-v2 read response:
@@ -80,13 +83,17 @@ uv run coverage erase && TEST_TIER=unit uv run coverage run -m pytest && uv run 
 TEST_TIER=component uv run pytest                                                                 # component (fakes at the ports)
 TEST_TIER=live uv run pytest                                                                      # live (file system, sqlite, local HTTP server)
 uv run coverage erase && TEST_TIER=e2e uv run coverage run -m pytest && uv run coverage report    # e2e, 100 % line+branch
-bash scripts/mutation.sh unit       # mutmut, unit tier alone, 100 %
-bash scripts/mutation.sh e2e        # mutmut, e2e tier alone, 100 %
+bash scripts/mutation.sh            # mutmut, unit + component suites kill mutants over the whole package, 100 %
 npx -y @modelcontextprotocol/inspector@2.19.0 --cli uv run mcp-server-template --method tools/list
 npx -y @modelcontextprotocol/inspector@2.19.0 --cli uv run mcp-server-template --method tools/call --tool-name write_note --tool-arg name=x --tool-arg text=y   # expect isError: error 4
 mcp-publisher validate server.json
 bash scripts/check_secrets.sh
 ```
+
+Mutation boundary: `bash scripts/mutation.sh` is one gate; the unit and component suites
+together kill every mutant over the whole package at 100 %. The e2e suite is not used for
+mutation; e2e coverage is measured from the e2e run alone at 100 % lines and branches over
+the whole package.
 
 Test IDs: `UC-MCP-01`, `UC-MCP-N1` and `UC-MCP-<PORT>-01` / `-N1` for `I18N`, `STORE`,
 `SECRETS`, `OBJ`, `SQL`, `TOKEN`, `LLM` appear in the test docstrings of every tier.

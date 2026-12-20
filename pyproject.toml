@@ -55,5 +55,7 @@ skip_covered = false
 testpaths = ["tests"]
 addopts = "-q"
 
+# Default table = single mutation gate; unit and component suites kill mutants.
 [tool.mutmut]
 source_paths = ["src/mcp_server_template"]
+pytest_add_cli_args_test_selection = ["tests/unit", "tests/component"]

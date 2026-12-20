@@ -11,7 +11,7 @@ from mcp.server import MCPServer
 
 from ..application.ports import CompletionPort, LocalePort, ObjectStorePort, SecretsPort, StorePort
 from ..application.tools import Ports, Settings, Tools
-from ..domain.errors import AppError, BadInputError
+from ..domain.errors import AppError, BadInputError, MissingError
 from ..domain.messages import EN
 from ..infrastructure.audit import StderrAuditLog
 from ..infrastructure.clock import SystemClock
@@ -49,7 +49,7 @@ def choice(env: Mapping[str, str], name: str, options: tuple[str, ...]) -> str:
 def required(env: Mapping[str, str], name: str) -> str:
     value = env.get(name)
     if not value:
-        raise BadInputError("config.missing", name=name)
+        raise MissingError("error.missing_config", name=name)
     return value
 
 
@@ -84,11 +84,15 @@ def build_objects(env: Mapping[str, str]) -> ObjectStorePort:
 
 def build_completion(env: Mapping[str, str]) -> CompletionPort:
     if choice(env, "LLM_BACKEND", ("fixture", "http")) == "http":
+        url = required(env, "LLM_URL")
+        raw_timeout = required(env, "LLM_TIMEOUT")
         try:
-            timeout = float(env.get("LLM_TIMEOUT", "30"))
+            timeout = float(raw_timeout)
         except ValueError as error:
             raise BadInputError("config.invalid", name="LLM_TIMEOUT") from error
-        return HttpCompletion(required(env, "LLM_URL"), timeout)
+        if not timeout > 0:
+            raise BadInputError("config.invalid", name="LLM_TIMEOUT")
+        return HttpCompletion(url, timeout)
     return FixtureCompletion(Path(env.get("LLM_FIXTURE", DEFAULT_FIXTURE)))
 
 
@@ -128,7 +132,9 @@ def main(env: Mapping[str, str] | None = None) -> int:
     try:
         server = build(os.environ if env is None else env)
     except AppError as error:
-        print(f"error {error.exit_code}: {error.key} {error.params}", file=sys.stderr)
+        template = EN.get(error.key)
+        message = template.format(**error.params) if template is not None else error.key
+        print(f"error: {message}", file=sys.stderr)
         return error.exit_code
     server.run()
     return 0

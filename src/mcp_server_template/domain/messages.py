@@ -38,5 +38,5 @@ EN: dict[str, str] = {
     "llm.unreachable": "Completion endpoint unreachable",
     "llm.timeout": "Completion request timed out",
     "config.invalid": "Invalid configuration value for {name}",
-    "config.missing": "Missing configuration value: {name}",
+    "error.missing_config": "missing configuration: {name}",
 }

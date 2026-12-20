@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import os
 import runpy
 from pathlib import Path
@@ -13,6 +14,7 @@ from support import raises
 
 from mcp_server_template.application.tools import Settings, ToolFailure
 from mcp_server_template.domain.errors import BadInputError, ComplianceError, MissingError
+from mcp_server_template.domain.messages import EN
 from mcp_server_template.infrastructure import server as server_module
 from mcp_server_template.infrastructure.audit import StderrAuditLog
 from mcp_server_template.infrastructure.clock import SystemClock
@@ -82,7 +84,7 @@ def test_choice_required_split() -> None:
         run.choice({"X": "c"}, "X", ("a", "b"))
     assert run.required({"X": "v"}, "X") == "v"
     for env in ({}, {"X": ""}):
-        with raises(BadInputError, "config.missing", name="X"):
+        with raises(MissingError, "error.missing_config", name="X"):
             run.required(env, "X")
     assert run.split_list(None) == []
     assert run.split_list("") == []
@@ -107,7 +109,9 @@ def test_builders_select_adapters(tmp_path: Path) -> None:
     )
     assert isinstance(run.build_completion({}), FixtureCompletion)
     assert isinstance(
-        run.build_completion({"LLM_BACKEND": "http", "LLM_URL": "http://127.0.0.1:9"}),
+        run.build_completion(
+            {"LLM_BACKEND": "http", "LLM_URL": "http://127.0.0.1:9", "LLM_TIMEOUT": "1"}
+        ),
         HttpCompletion,
     )
 
@@ -136,18 +140,29 @@ def test_build_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_build_completion_negatives() -> None:
-    with raises(BadInputError, "config.invalid", name="LLM_TIMEOUT"):
-        run.build_completion({"LLM_BACKEND": "http", "LLM_URL": "http://x", "LLM_TIMEOUT": "x"})
-    with raises(BadInputError, "config.missing", name="LLM_URL"):
-        run.build_completion({"LLM_BACKEND": "http"})
+    """UC-CFG-MISSING-N1 / UC-CFG-TIMEOUT-N1: missing required settings and bad timeouts."""
+    with raises(MissingError, "error.missing_config", name="LLM_URL"):
+        run.build_completion({"LLM_BACKEND": "http", "LLM_TIMEOUT": "1"})
+    with raises(MissingError, "error.missing_config", name="LLM_URL"):
+        run.build_completion({"LLM_BACKEND": "http", "LLM_URL": "", "LLM_TIMEOUT": "1"})
+    for env in (
+        {"LLM_BACKEND": "http", "LLM_URL": "http://x"},
+        {"LLM_BACKEND": "http", "LLM_URL": "http://x", "LLM_TIMEOUT": ""},
+    ):
+        with raises(MissingError, "error.missing_config", name="LLM_TIMEOUT"):
+            run.build_completion(env)
+    for value in ("x", "0", "-5"):
+        with raises(BadInputError, "config.invalid", name="LLM_TIMEOUT"):
+            run.build_completion(
+                {"LLM_BACKEND": "http", "LLM_URL": "http://x", "LLM_TIMEOUT": value}
+            )
 
 
 def test_build_completion_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[tuple[str, float]] = []
     monkeypatch.setattr(run, "HttpCompletion", lambda url, timeout: seen.append((url, timeout)))
-    run.build_completion({"LLM_BACKEND": "http", "LLM_URL": "http://x"})
     run.build_completion({"LLM_BACKEND": "http", "LLM_URL": "http://x", "LLM_TIMEOUT": "1.5"})
-    assert seen == [("http://x", 30.0), ("http://x", 1.5)]
+    assert seen == [("http://x", 1.5)]
 
 
 def test_build_tools_settings(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -216,8 +231,36 @@ def test_main_runs_server(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_main_maps_config_error_to_exit_code(capsys: pytest.CaptureFixture[str]) -> None:
     assert run.main({"STORE_BACKEND": "nope"}) == 2
-    assert capsys.readouterr().err == "error 2: config.invalid {'name': 'STORE_BACKEND'}\n"
+    assert capsys.readouterr().err == "error: Invalid configuration value for STORE_BACKEND\n"
+    assert run.main({"STORE_BACKEND": "file"}) == 3
+    assert capsys.readouterr().err == "error: missing configuration: STORE_ROOT\n"
     assert run.main({"STORE_BACKEND": "file", "STORE_ROOT": "absent-dir"}) == 3
+    assert capsys.readouterr().err == "error: Storage root does not exist: absent-dir\n"
+
+
+def test_main_missing_message_key_falls_back_to_key(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(env: dict[str, str]) -> None:
+        raise BadInputError("bad.var", name="X")
+
+    monkeypatch.setattr(run, "build", broken)
+    assert run.main({}) == 2
+    assert capsys.readouterr().err == "error: bad.var\n"
+
+
+def test_missing_config_message_in_shipped_locales() -> None:
+    """UC-CFG-MISSING-N1: en, es and the embedded bundle share the new key and messages."""
+    locales = Path(run.__file__).resolve().parent.parent / "locales"
+    english = json.loads((locales / "en.json").read_text(encoding="utf-8"))
+    spanish = json.loads((locales / "es.json").read_text(encoding="utf-8"))
+    missing_key = "config." + "missing"
+    for bundle in (english, spanish, EN):
+        assert missing_key not in bundle
+        assert "error.missing_config" in bundle
+    assert english["error.missing_config"] == "missing configuration: {name}"
+    assert EN["error.missing_config"] == "missing configuration: {name}"
+    assert spanish["error.missing_config"] == "falta la configuración: {name}"
 
 
 def test_module_entry_point(monkeypatch: pytest.MonkeyPatch) -> None:

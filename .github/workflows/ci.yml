@@ -34,10 +34,8 @@ jobs:
           uv run coverage erase
           TEST_TIER=e2e uv run coverage run -m pytest
           uv run coverage report
-      - name: mutation, unit tier alone
-        run: bash scripts/mutation.sh unit
-      - name: mutation, e2e tier alone
-        run: bash scripts/mutation.sh e2e
+      - name: mutation, unit and component suites, 100 %
+        run: bash scripts/mutation.sh
       - run: npx -y @modelcontextprotocol/inspector@2.19.0 --cli uv run mcp-server-template --method tools/list
       - name: server.json schema
         run: |

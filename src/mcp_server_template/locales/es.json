@@ -34,5 +34,5 @@
   "llm.unreachable": "Servicio de completado inaccesible",
   "llm.timeout": "La petición de completado agotó el tiempo",
   "config.invalid": "Valor de configuración no válido para {name}",
-  "config.missing": "Falta el valor de configuración: {name}"
+  "error.missing_config": "falta la configuración: {name}"
 }

@@ -475,7 +475,7 @@ def test_file_objects_sidecar_and_missing_root(
         "error 2: Invalid key: k.meta.json"
     )
     assert run.main({"OBJECT_BACKEND": "file", "OBJECT_ROOT": "absent"}) == 3
-    assert capsys.readouterr().err.endswith("error 3: store.root_missing {'path': 'absent'}\n")
+    assert capsys.readouterr().err.endswith("error: Storage root does not exist: absent\n")
 
 
 # sql ------------------------------------------------------------------------------
@@ -674,22 +674,22 @@ def test_completion_fixture_malformed(workdir: Path, line: str) -> None:
 def test_completion_http() -> None:
     """UC-MCP-LLM-01 / UC-MCP-LLM-N1: HttpCompletion against a local HTTP server."""
     with completion_server() as base:
-        server = build(LLM_BACKEND="http", LLM_URL=f"{base}/ok")
+        server = build(LLM_BACKEND="http", LLM_URL=f"{base}/ok", LLM_TIMEOUT="5")
         reply = call(server, "complete", prompt="hi")
         assert reply["text"] == "echo: fixture-model|256|user|hi"
         custom = build(LLM_BACKEND="http", LLM_URL=f"{base}/ok", LLM_MODEL="m2", LLM_TIMEOUT="5")
         assert call(custom, "complete", prompt="yo", max_tokens=9)["text"] == "echo: m2|9|user|yo"
         assert call(custom, "complete", prompt="z", max_tokens=0)["text"] == "echo: m2|0|user|z"
-        status = build(LLM_BACKEND="http", LLM_URL=f"{base}/status")
+        status = build(LLM_BACKEND="http", LLM_URL=f"{base}/status", LLM_TIMEOUT="5")
         assert (
             fail(status, "complete", prompt="hi")
             == "error 3: Completion endpoint returned HTTP 503"
         )
-        malformed = build(LLM_BACKEND="http", LLM_URL=f"{base}/malformed")
+        malformed = build(LLM_BACKEND="http", LLM_URL=f"{base}/malformed", LLM_TIMEOUT="5")
         assert fail(malformed, "complete", prompt="hi") == "error 2: Malformed completion data"
-        shape = build(LLM_BACKEND="http", LLM_URL=f"{base}/shape")
+        shape = build(LLM_BACKEND="http", LLM_URL=f"{base}/shape", LLM_TIMEOUT="5")
         assert fail(shape, "complete", prompt="hi") == "error 2: Malformed completion data"
-    refused = build(LLM_BACKEND="http", LLM_URL=closed_port_url())
+    refused = build(LLM_BACKEND="http", LLM_URL=closed_port_url(), LLM_TIMEOUT="5")
     assert fail(refused, "complete", prompt="hi") == "error 3: Completion endpoint unreachable"
     with silent_listener() as url:
         slow = build(LLM_BACKEND="http", LLM_URL=url, LLM_TIMEOUT="0.3")
@@ -706,44 +706,94 @@ def test_completion_http() -> None:
 @pytest.mark.parametrize(
     ("env", "code", "stderr"),
     [
-        ({"STORE_BACKEND": "nope"}, 2, "error 2: config.invalid {'name': 'STORE_BACKEND'}\n"),
-        ({"LOCALE_BACKEND": "nope"}, 2, "error 2: config.invalid {'name': 'LOCALE_BACKEND'}\n"),
-        ({"SECRETS_BACKEND": "nope"}, 2, "error 2: config.invalid {'name': 'SECRETS_BACKEND'}\n"),
-        ({"OBJECT_BACKEND": "nope"}, 2, "error 2: config.invalid {'name': 'OBJECT_BACKEND'}\n"),
-        ({"LLM_BACKEND": "nope"}, 2, "error 2: config.invalid {'name': 'LLM_BACKEND'}\n"),
-        ({"STORE_BACKEND": "file"}, 2, "error 2: config.missing {'name': 'STORE_ROOT'}\n"),
+        (
+            {"STORE_BACKEND": "nope"},
+            2,
+            "error: Invalid configuration value for STORE_BACKEND\n",
+        ),
+        (
+            {"LOCALE_BACKEND": "nope"},
+            2,
+            "error: Invalid configuration value for LOCALE_BACKEND\n",
+        ),
+        (
+            {"SECRETS_BACKEND": "nope"},
+            2,
+            "error: Invalid configuration value for SECRETS_BACKEND\n",
+        ),
+        (
+            {"OBJECT_BACKEND": "nope"},
+            2,
+            "error: Invalid configuration value for OBJECT_BACKEND\n",
+        ),
+        (
+            {"LLM_BACKEND": "nope"},
+            2,
+            "error: Invalid configuration value for LLM_BACKEND\n",
+        ),
+        ({"STORE_BACKEND": "file"}, 3, "error: missing configuration: STORE_ROOT\n"),
         (
             {"STORE_BACKEND": "file", "STORE_ROOT": ""},
-            2,
-            "error 2: config.missing {'name': 'STORE_ROOT'}\n",
+            3,
+            "error: missing configuration: STORE_ROOT\n",
         ),
-        ({"OBJECT_BACKEND": "file"}, 2, "error 2: config.missing {'name': 'OBJECT_ROOT'}\n"),
-        ({"LLM_BACKEND": "http"}, 2, "error 2: config.missing {'name': 'LLM_URL'}\n"),
+        ({"OBJECT_BACKEND": "file"}, 3, "error: missing configuration: OBJECT_ROOT\n"),
         (
-            {"LLM_BACKEND": "http", "LLM_URL": "file:///x"},
+            {"OBJECT_BACKEND": "file", "OBJECT_ROOT": ""},
+            3,
+            "error: missing configuration: OBJECT_ROOT\n",
+        ),
+        ({"LLM_BACKEND": "http"}, 3, "error: missing configuration: LLM_URL\n"),
+        (
+            {"LLM_BACKEND": "http", "LLM_URL": "", "LLM_TIMEOUT": "5"},
+            3,
+            "error: missing configuration: LLM_URL\n",
+        ),
+        (
+            {"LLM_BACKEND": "http", "LLM_URL": "http://x"},
+            3,
+            "error: missing configuration: LLM_TIMEOUT\n",
+        ),
+        (
+            {"LLM_BACKEND": "http", "LLM_URL": "http://x", "LLM_TIMEOUT": ""},
+            3,
+            "error: missing configuration: LLM_TIMEOUT\n",
+        ),
+        (
+            {"LLM_BACKEND": "http", "LLM_URL": "file:///x", "LLM_TIMEOUT": "5"},
             2,
-            "error 2: config.invalid {'name': 'LLM_URL'}\n",
+            "error: Invalid configuration value for LLM_URL\n",
         ),
         (
             {"LLM_BACKEND": "http", "LLM_URL": "http://x", "LLM_TIMEOUT": "soon"},
             2,
-            "error 2: config.invalid {'name': 'LLM_TIMEOUT'}\n",
+            "error: Invalid configuration value for LLM_TIMEOUT\n",
+        ),
+        (
+            {"LLM_BACKEND": "http", "LLM_URL": "http://x", "LLM_TIMEOUT": "0"},
+            2,
+            "error: Invalid configuration value for LLM_TIMEOUT\n",
+        ),
+        (
+            {"LLM_BACKEND": "http", "LLM_URL": "http://x", "LLM_TIMEOUT": "-5"},
+            2,
+            "error: Invalid configuration value for LLM_TIMEOUT\n",
         ),
         (
             {"STORE_BACKEND": "file", "STORE_ROOT": "absent"},
             3,
-            "error 3: store.root_missing {'path': 'absent'}\n",
+            "error: Storage root does not exist: absent\n",
         ),
     ],
 )
 def test_main_config_errors(
     env: dict[str, str], code: int, stderr: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Startup configuration errors map to the contract exit codes."""
+    """UC-CFG-MISSING-01 / UC-CFG-TIMEOUT-01: startup errors map to exit codes."""
     assert run.main(env) == code
     assert capsys.readouterr().err == stderr
 
 
 def test_https_url_is_accepted() -> None:
-    server = build(LLM_BACKEND="http", LLM_URL="https://127.0.0.1:9/v1")
+    server = build(LLM_BACKEND="http", LLM_URL="https://127.0.0.1:9/v1", LLM_TIMEOUT="5")
     assert call(server, "greet", name="A") == "Hello, A!"

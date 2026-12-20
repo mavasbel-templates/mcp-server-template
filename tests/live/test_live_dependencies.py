@@ -46,6 +46,14 @@ def test_i18n_shipped_bundles() -> None:
     assert locale.negotiate(["es_MX.UTF-8"]) == "es"
     assert locale.translate("greeting", {"name": "Ana"}, "es") == "¡Hola, Ana!"
     assert locale.translate("greeting", {"name": "Ana"}, "en") == "Hello, Ana!"
+    assert (
+        locale.translate("error.missing_config", {"name": "STORE_ROOT"}, "en")
+        == "missing configuration: STORE_ROOT"
+    )
+    assert (
+        locale.translate("error.missing_config", {"name": "STORE_ROOT"}, "es")
+        == "falta la configuración: STORE_ROOT"
+    )
 
 
 def test_i18n_negative(tmp_path: Path) -> None:
