@@ -10,12 +10,15 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sqlite3
 import time
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from support import (
@@ -28,10 +31,14 @@ from support import (
     completion_server,
     good_claims,
     make_token,
+    raises,
     silent_listener,
 )
 
+from mcp_server_template.domain.errors import BadInputError, MissingError
 from mcp_server_template.main import run
+from mcp_server_template.persistence.migrate import MIGRATIONS, check, downgrade, upgrade
+from mcp_server_template.persistence.sqlmodel_adapter import create_engine_for
 
 ENV_FILE = "\n".join(
     [
@@ -99,6 +106,13 @@ SURFACE = {
     ),
     "verify_token": ("Verify token", True, True, ["token", "locale"]),
     "complete": ("Complete", True, True, ["prompt", "max_tokens", "locale"]),
+    "save_record": (
+        "Save record (gated)",
+        False,
+        True,
+        ["name", "text", "confirm_token", "locale"],
+    ),
+    "read_record": ("Read record", True, True, ["name", "locale"]),
 }
 
 
@@ -285,6 +299,12 @@ def test_every_tool_localises_failures() -> None:
             {"prompt": "nothing matches"},
             "error 3: Ningún fixture coincide con la petición",
         ),
+        (
+            "save_record",
+            {"name": "r", "text": "t"},
+            "error 4: Falta el token de confirmación o no es válido",
+        ),
+        ("read_record", {"name": "missing"}, "error 3: Registro no encontrado: missing"),
     ]
     for tool, arguments, message in cases:
         assert fail(server, tool, **arguments, locale="es") == message, tool
@@ -784,6 +804,16 @@ def test_completion_http() -> None:
             3,
             "error: Storage root does not exist: absent\n",
         ),
+        (
+            {"PERSISTENCE_BACKEND": "nope"},
+            2,
+            "error: Invalid configuration value for PERSISTENCE_BACKEND\n",
+        ),
+        (
+            {"PERSISTENCE_DATABASE": "absent-dir/db.sqlite"},
+            3,
+            "error: Persistence backend unavailable\n",
+        ),
     ],
 )
 def test_main_config_errors(
@@ -797,3 +827,97 @@ def test_main_config_errors(
 def test_https_url_is_accepted() -> None:
     server = build(LLM_BACKEND="http", LLM_URL="https://127.0.0.1:9/v1", LLM_TIMEOUT="5")
     assert call(server, "greet", name="A") == "Hello, A!"
+
+
+# persistence (UC-MCP-ORM-01 / UC-MCP-ORM-N1) -----------------------------------
+
+
+def test_mcp_persistence_flow_sqlmodel(workdir: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """UC-MCP-ORM-01 / UC-MCP-ORM-N1: gated MCP tool writes and reads through SQLModel/Alembic."""
+    database = workdir / "records.sqlite"
+    env = {"PERSISTENCE_DATABASE": str(database), "MCP_ALLOW_WRITE": "1"}
+    server = build(**env)
+    assert fail(server, "save_record", name="r", text="body") == (
+        "error 4: Missing or invalid confirm token"
+    )
+    assert capsys.readouterr().err == (
+        "audit write_denied tool=save_record target='r' reason=write.bad_token\n"
+    )
+    assert fail(server, "save_record", name="r", text="body", confirm_token="wrong") == (
+        "error 4: Missing or invalid confirm token"
+    )
+    assert fail(server, "save_record", name="a/b", text="body", confirm_token=WRITE_TOKEN) == (
+        "error 2: Invalid record name: a/b"
+    )
+    assert fail(server, "save_record", name="r", text="  ", confirm_token=WRITE_TOKEN) == (
+        "error 2: Record text must not be empty or blank"
+    )
+    assert fail(server, "read_record", name="r") == "error 3: Record not found: r"
+    assert call(server, "save_record", name=" r ", text="body", confirm_token=WRITE_TOKEN) == "r"
+    assert call(server, "read_record", name="r") == {"name": "r", "text": "body"}
+    assert call(server, "save_record", name="r", text="updated", confirm_token=WRITE_TOKEN) == "r"
+    assert call(server, "read_record", name="r") == {"name": "r", "text": "updated"}
+    fresh = build(**env)
+    assert call(fresh, "read_record", name="r") == {"name": "r", "text": "updated"}
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("select name, text from records").fetchall() == [("r", "updated")]
+    memory = build(PERSISTENCE_BACKEND="memory", MCP_ALLOW_WRITE="1")
+    assert call(memory, "save_record", name="m", text="t", confirm_token=WRITE_TOKEN) == "m"
+    assert call(memory, "read_record", name="m") == {"name": "m", "text": "t"}
+    assert fail(memory, "read_record", name="none") == "error 3: Record not found: none"
+    assert capsys.readouterr().err.splitlines() == [
+        "audit write_denied tool=save_record target='r' reason=write.bad_token",
+        "audit write_allowed tool=save_record target='a/b'",
+        "audit write_allowed tool=save_record target=' r '",
+        "audit write_allowed tool=save_record target='r'",
+        "audit write_allowed tool=save_record target='m'",
+    ]
+
+
+def test_persistence_migration_rollback_and_cli_path(workdir: Path) -> None:
+    """UC-MCP-ORM-N1: downgrade drops the table, alembic.ini path migrates, failures are typed."""
+    database = workdir / "rollback.sqlite"
+    engine = create_engine_for(str(database))
+    upgrade(engine)
+    assert "records" in table_names(database)
+    check(engine)
+    downgrade(engine)
+    assert "records" not in table_names(database)
+    with raises(BadInputError, "persistence.schema_drift"):
+        check(engine)
+    with raises(MissingError, "persistence.unavailable"):
+        downgrade(create_engine_for(str(workdir / "absent" / "x.sqlite")))
+    with raises(MissingError, "persistence.unavailable"):
+        check(create_engine_for(str(workdir / "absent" / "other.sqlite")))
+    cli_database = workdir / "cli.sqlite"
+    config = Config()
+    config.set_main_option("script_location", str(MIGRATIONS))
+    config.set_main_option("sqlalchemy.url", f"sqlite:///{cli_database}")
+    command.upgrade(config, "head")
+    assert "records" in table_names(cli_database)
+
+
+def table_names(database: Path) -> set[str]:
+    with sqlite3.connect(database) as connection:
+        rows = connection.execute("select name from sqlite_master where type = 'table'")
+        return {str(row[0]) for row in rows}
+
+
+def test_persistence_backend_failure_is_typed(
+    workdir: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """UC-MCP-ORM-N1: a failing database maps to the typed persistence error."""
+    database = workdir / "broken.sqlite"
+    server = build(
+        PERSISTENCE_DATABASE=str(database), MCP_ALLOW_WRITE="1", MCP_WRITE_TOKEN_SECRET="LITERAL"
+    )
+    with sqlite3.connect(database) as connection:
+        connection.execute("drop table records")
+    assert (
+        fail(server, "save_record", name="r", text="t", confirm_token="XXXX")
+        == "error 3: Persistence backend unavailable"
+    )
+    assert fail(server, "read_record", name="r") == "error 3: Persistence backend unavailable"
+    assert capsys.readouterr().err.splitlines()[0] == (
+        "audit write_allowed tool=save_record target='r'"
+    )

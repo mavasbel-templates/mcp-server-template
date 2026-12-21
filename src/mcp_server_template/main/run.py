@@ -9,7 +9,14 @@ from pathlib import Path
 
 from mcp.server import MCPServer
 
-from ..application.ports import CompletionPort, LocalePort, ObjectStorePort, SecretsPort, StorePort
+from ..application.ports import (
+    CompletionPort,
+    LocalePort,
+    ObjectStorePort,
+    PersistencePort,
+    SecretsPort,
+    StorePort,
+)
 from ..application.tools import Ports, Settings, Tools
 from ..domain.errors import AppError, BadInputError, MissingError
 from ..domain.messages import EN
@@ -28,6 +35,8 @@ from ..infrastructure.memory_store import MemoryStore
 from ..infrastructure.server import build_server
 from ..infrastructure.sqlite_sql import SqliteSql
 from ..infrastructure.vault_shape_secrets import VaultShapeSecrets
+from ..persistence.memory import MemoryPersistence
+from ..persistence.sqlmodel_adapter import SqlModelPersistence
 
 PACKAGE = Path(__file__).resolve().parent.parent
 # Default paths are constants: on case-insensitive file systems a case mutant of a path
@@ -82,6 +91,12 @@ def build_objects(env: Mapping[str, str]) -> ObjectStorePort:
     return MemoryObjectStore()
 
 
+def build_persistence(env: Mapping[str, str]) -> PersistencePort:
+    if choice(env, "PERSISTENCE_BACKEND", ("sqlite", "memory")) == "memory":
+        return MemoryPersistence()
+    return SqlModelPersistence(env.get("PERSISTENCE_DATABASE", ":memory:"))
+
+
 def build_completion(env: Mapping[str, str]) -> CompletionPort:
     if choice(env, "LLM_BACKEND", ("fixture", "http")) == "http":
         url = required(env, "LLM_URL")
@@ -114,6 +129,7 @@ def build_tools(env: Mapping[str, str]) -> Tools:
             SystemClock(),
         ),
         completion=build_completion(env),
+        persistence=build_persistence(env),
     )
     settings = Settings(
         allow_write=env.get("MCP_ALLOW_WRITE") == "1",

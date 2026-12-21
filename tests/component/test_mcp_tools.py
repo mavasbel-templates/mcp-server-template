@@ -10,6 +10,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from support import ISSUER, WRITE_TOKEN, good_claims, make_token
 
+from mcp_server_template.application.ports import Record
 from mcp_server_template.application.tools import Ports, Settings, Tools
 from mcp_server_template.domain.completion import CompletionRequest, CompletionResponse, Usage
 from mcp_server_template.domain.errors import MissingError
@@ -56,8 +57,24 @@ class FakeCompletion:
         return CompletionResponse(f"echo: {prompt}", "end_turn", Usage(1, 2))
 
 
-def server(*, allow_write: bool = False) -> tuple[MCPServer, FakeAudit]:
+class FakePersistence:
+    def __init__(self) -> None:
+        self.saved: list[Record] = []
+        self.loaded: list[str] = []
+        self.records: dict[str, Record] = {}
+
+    def save(self, record: Record) -> None:
+        self.saved.append(record)
+        self.records[record.name] = record
+
+    def load(self, name: str) -> Record | None:
+        self.loaded.append(name)
+        return self.records.get(name)
+
+
+def server(*, allow_write: bool = False) -> tuple[MCPServer, FakeAudit, FakePersistence]:
     audit = FakeAudit()
+    persistence = FakePersistence()
     secrets = FakeSecrets(
         {"WT": WRITE_TOKEN, "HK": "example-hmac-key-not-real", "LONG": "abcdefghij"}
     )
@@ -70,9 +87,10 @@ def server(*, allow_write: bool = False) -> tuple[MCPServer, FakeAudit]:
         sql=SqliteSql(":memory:"),
         verifier=HmacJwtVerifier(lambda: secrets.get("HK"), ISSUER, ISSUER, FakeClock()),
         completion=FakeCompletion(),
+        persistence=persistence,
     )
     settings = Settings(allow_write=allow_write, write_token_secret="WT", locales=(), model="m")
-    return build_server(Tools(ports, settings)), audit
+    return build_server(Tools(ports, settings)), audit, persistence
 
 
 def call(target: MCPServer, tool: str, **arguments: Any) -> Any:
@@ -89,7 +107,7 @@ def fail(target: MCPServer, tool: str, **arguments: Any) -> str:
 
 def test_read_tools_and_denied_write() -> None:
     """UC-MCP-01 / UC-MCP-N1: read without access; writes denied by default and audited."""
-    target, audit = server()
+    target, audit, _ = server()
     assert call(target, "list_notes") == ["welcome"]
     assert call(target, "read_note", name="welcome") == "placeholder note"
     assert (
@@ -100,7 +118,7 @@ def test_read_tools_and_denied_write() -> None:
 
 def test_i18n() -> None:
     """UC-MCP-I18N-01 / UC-MCP-I18N-N1: localised replies; missing translation falls back."""
-    target, _ = server()
+    target, _, _ = server()
     assert call(target, "greet", name="Ana", locale="es-MX") == "¡Hola, Ana!"
     assert fail(target, "write_note", name="x", text="y", locale="es") == "error 4: Solo lectura"
     assert fail(target, "read_note", name="nope", locale="es") == "error 3: Note not found: nope"
@@ -108,7 +126,7 @@ def test_i18n() -> None:
 
 def test_store() -> None:
     """UC-MCP-STORE-01 / UC-MCP-STORE-N1: gated write and delete; bad key is bad input."""
-    target, audit = server(allow_write=True)
+    target, audit, _ = server(allow_write=True)
     assert call(target, "write_note", name="n", text="body", confirm_token=WRITE_TOKEN) == "n"
     assert call(target, "read_note", name="n") == "body"
     assert call(target, "delete_note", name="n", confirm_token=WRITE_TOKEN) is True
@@ -118,14 +136,14 @@ def test_store() -> None:
 
 def test_secrets() -> None:
     """UC-MCP-SECRETS-01 / UC-MCP-SECRETS-N1: masked status only; missing is 3."""
-    target, _ = server()
+    target, _, _ = server()
     assert call(target, "secret_status", name="LONG") == "abcd****"
     assert fail(target, "secret_status", name="NONE") == "error 3: Secret not found: NONE"
 
 
 def test_objects() -> None:
     """UC-MCP-OBJ-01 / UC-MCP-OBJ-N1."""
-    target, _ = server(allow_write=True)
+    target, _, _ = server(allow_write=True)
     etag = call(
         target, "put_object", bucket="bucket-1", key="k", body="hi", confirm_token=WRITE_TOKEN
     )
@@ -139,7 +157,7 @@ def test_objects() -> None:
 
 def test_sql() -> None:
     """UC-MCP-SQL-01 / UC-MCP-SQL-N1: query is read-only, execute is gated."""
-    target, _ = server(allow_write=True)
+    target, _, _ = server(allow_write=True)
     assert call(target, "sql_execute", sql="create table t (a)", confirm_token=WRITE_TOKEN) == -1
     assert (
         call(
@@ -160,7 +178,7 @@ def test_sql() -> None:
 
 def test_token() -> None:
     """UC-MCP-TOKEN-01 / UC-MCP-TOKEN-N1."""
-    target, _ = server()
+    target, _, _ = server()
     claims = good_claims()
     assert call(target, "verify_token", token=make_token(claims)) == claims
     forged = make_token(claims, header={"alg": "none"})
@@ -169,6 +187,45 @@ def test_token() -> None:
 
 def test_llm() -> None:
     """UC-MCP-LLM-01 / UC-MCP-LLM-N1."""
-    target, _ = server()
+    target, _, _ = server()
     assert call(target, "complete", prompt="hello")["text"] == "echo: hello"
     assert fail(target, "complete", prompt="unknown") == "error 3: No fixture matches the prompt"
+
+
+def test_persistence() -> None:
+    """UC-MCP-ORM-01 / UC-MCP-ORM-N1: MCP save/read goes through the port, gated and validated."""
+    target, audit, persistence = server(allow_write=True)
+    assert fail(target, "save_record", name="r", text="t") == (
+        "error 4: Missing or invalid confirm token"
+    )
+    assert persistence.saved == []
+    assert fail(target, "save_record", name="r", text="t", confirm_token="wrong") == (
+        "error 4: Missing or invalid confirm token"
+    )
+    assert persistence.saved == []
+    assert fail(target, "save_record", name="a/b", text="t", confirm_token=WRITE_TOKEN) == (
+        "error 2: Invalid record name: a/b"
+    )
+    assert fail(target, "save_record", name="r", text="  ", confirm_token=WRITE_TOKEN) == (
+        "error 2: Record text must not be empty or blank"
+    )
+    assert persistence.saved == []
+    assert call(target, "save_record", name=" r ", text="body", confirm_token=WRITE_TOKEN) == "r"
+    assert call(target, "read_record", name=" r ") == {"name": "r", "text": "body"}
+    assert persistence.saved == [Record("r", "body")]
+    assert persistence.loaded == ["r"]
+    assert fail(target, "read_record", name="missing") == "error 3: Record not found: missing"
+    assert audit.events == [
+        "write_denied tool=save_record target='r' reason=write.bad_token",
+        "write_denied tool=save_record target='r' reason=write.bad_token",
+        "write_allowed tool=save_record target='a/b'",
+        "write_allowed tool=save_record target=' r '",
+    ]
+    denied, denied_audit, denied_persistence = server()
+    assert fail(denied, "save_record", name="r", text="t", confirm_token=WRITE_TOKEN) == (
+        "error 4: Server is read-only by default"
+    )
+    assert denied_persistence.saved == []
+    assert denied_audit.events == [
+        "write_denied tool=save_record target='r' reason=write.read_only"
+    ]

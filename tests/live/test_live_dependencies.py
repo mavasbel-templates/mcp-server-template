@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from support import (
     silent_listener,
 )
 
+from mcp_server_template.application.ports import Record
 from mcp_server_template.application.tools import Ports, Settings, ToolFailure, Tools
 from mcp_server_template.domain.completion import CompletionRequest, Message
 from mcp_server_template.domain.errors import BadInputError, ComplianceError, MissingError
@@ -31,6 +33,12 @@ from mcp_server_template.infrastructure.http_completion import HttpCompletion
 from mcp_server_template.infrastructure.json_file_locale import JsonFileLocale
 from mcp_server_template.infrastructure.sqlite_sql import SqliteSql
 from mcp_server_template.infrastructure.vault_shape_secrets import VaultShapeSecrets
+from mcp_server_template.persistence.memory import MemoryPersistence
+from mcp_server_template.persistence.migrate import check, downgrade, upgrade
+from mcp_server_template.persistence.sqlmodel_adapter import (
+    SqlModelPersistence,
+    create_engine_for,
+)
 
 LOCALES = Path(__file__).resolve().parents[2] / "src/mcp_server_template/locales"
 FIXTURE = Path(__file__).resolve().parents[2] / "src/mcp_server_template/fixtures/completion.jsonl"
@@ -168,6 +176,7 @@ def test_notes_on_disk_read_first_write_gated(tmp_path: Path) -> None:
         sql=SqliteSql(":memory:"),
         verifier=HmacJwtVerifier(lambda: Secret("k"), "i", "a", SystemClock()),
         completion=FixtureCompletion(FIXTURE),
+        persistence=MemoryPersistence(),
     )
     tools = Tools(ports, Settings(False, "MCP_WRITE_TOKEN", (), "m"))
     assert tools.list_notes() == ["welcome"]
@@ -178,3 +187,39 @@ def test_notes_on_disk_read_first_write_gated(tmp_path: Path) -> None:
     gated = Tools(ports, Settings(True, "MCP_WRITE_TOKEN", (), "m"))
     assert gated.write_note("new", "x", "example-token-not-real") == "new"
     assert (tmp_path / "notes" / "new").read_text() == "x"
+
+
+def tables(database: Path) -> set[str]:
+    with sqlite3.connect(database) as connection:
+        rows = connection.execute("select name from sqlite_master where type = 'table'")
+        return {str(row[0]) for row in rows}
+
+
+def test_persistence_sqlmodel_alembic_sqlite(tmp_path: Path) -> None:
+    """UC-MCP-ORM-01 / UC-MCP-ORM-N1: migrations apply, roll back and the adapter maps rows."""
+    database = tmp_path / "app.sqlite"
+    engine = create_engine_for(str(database))
+    upgrade(engine)
+    upgrade(engine)
+    assert "records" in tables(database)
+    adapter = SqlModelPersistence(str(database))
+    assert adapter.load("welcome") is None
+    adapter.save(Record("welcome", "one"))
+    adapter.save(Record("welcome", "two"))
+    assert adapter.load("welcome") == Record("welcome", "two")
+    with sqlite3.connect(database) as connection:
+        assert connection.execute("select name, text from records").fetchall() == [
+            ("welcome", "two")
+        ]
+    check(engine)
+    downgrade(engine)
+    assert "records" not in tables(database)
+    with raises(BadInputError, "persistence.schema_drift"):
+        check(engine)
+    upgrade(engine)
+    assert "records" in tables(database)
+    check(engine)
+    with raises(MissingError, "persistence.unavailable"):
+        SqlModelPersistence(str(tmp_path / "absent" / "db.sqlite"))
+    with raises(MissingError, "persistence.unavailable"):
+        downgrade(create_engine_for(str(tmp_path / "absent" / "other.sqlite")))

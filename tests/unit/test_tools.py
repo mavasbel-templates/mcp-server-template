@@ -19,6 +19,7 @@ from mcp_server_template.infrastructure.memory_locale import MemoryLocale
 from mcp_server_template.infrastructure.memory_object_store import MemoryObjectStore
 from mcp_server_template.infrastructure.memory_store import MemoryStore
 from mcp_server_template.infrastructure.sqlite_sql import SqliteSql
+from mcp_server_template.persistence.memory import MemoryPersistence
 
 BUNDLES = {
     "en": {
@@ -38,6 +39,7 @@ BUNDLES = {
         "token.bad_signature": "firma",
         "llm.no_match": "sin fixture",
         "locale.missing_key": "falta traducción {key}",
+        "record.not_found": "falta registro {name}",
     },
 }
 
@@ -97,6 +99,7 @@ def build(
         sql=SqliteSql(":memory:"),
         verifier=FakeVerifier(),
         completion=FakeCompletion(),
+        persistence=MemoryPersistence(),
     )
     settings = Settings(
         allow_write=allow_write, write_token_secret="WT", locales=locales, model="model-1"
@@ -227,6 +230,39 @@ def test_secret_status_masks() -> None:
     assert str(failure(lambda: tools.secret_status("NONE"))) == "error 3: secret.missing"
 
 
+def test_save_and_read_record_through_port() -> None:
+    """UC-MCP-ORM-01: a gated save persists through PersistencePort and reads back."""
+    tools, audit, _ = build(allow_write=True)
+    assert tools.save_record("  welcome ", "hello", WRITE_TOKEN) == "welcome"
+    assert tools.read_record("welcome") == {"name": "welcome", "text": "hello"}
+    assert tools.save_record("welcome", "updated", WRITE_TOKEN) == "welcome"
+    assert tools.read_record(" welcome ") == {"name": "welcome", "text": "updated"}
+    assert audit.events == [
+        "write_allowed tool=save_record target='  welcome '",
+        "write_allowed tool=save_record target='welcome'",
+    ]
+
+
+def test_record_negatives_deny_and_validate() -> None:
+    """UC-MCP-ORM-N1: unauthorized, blank and invalid writes do not reach persistence."""
+    tools, audit, _ = build()
+    assert str(failure(lambda: tools.save_record("r", "text", WRITE_TOKEN))) == (
+        "error 4: read-only"
+    )
+    assert str(failure(lambda: tools.read_record("missing"))) == "error 3: record.not_found"
+    assert str(failure(lambda: tools.read_record("a/b"))) == "error 2: record.name_invalid"
+    assert audit.events == ["write_denied tool=save_record target='r' reason=write.read_only"]
+    allowed, allowed_audit, _ = build(allow_write=True)
+    assert str(failure(lambda: allowed.save_record("r", "  ", WRITE_TOKEN))) == (
+        "error 2: record.text_blank"
+    )
+    assert str(failure(lambda: allowed.save_record("a/b", "t", WRITE_TOKEN))) == (
+        "error 2: record.name_invalid"
+    )
+    assert str(failure(lambda: allowed.read_record("r"))) == "error 3: record.not_found"
+    assert allowed_audit.events[-1] == "write_allowed tool=save_record target='a/b'"
+
+
 def test_objects() -> None:
     """UC-MCP-OBJ-01 / UC-MCP-OBJ-N1: put is gated, get returns body, type and etag."""
     tools, audit, _ = build(allow_write=True)
@@ -295,6 +331,8 @@ def test_every_tool_localises_its_failure() -> None:
         "sql_execute": lambda: tools.sql_execute("x", [], "wrong", "es"),
         "verify_token": lambda: tools.verify_token("bad", "es"),
         "complete": lambda: tools.complete("fail", 1, "es"),
+        "save_record": lambda: tools.save_record("r", "t", "wrong", "es"),
+        "read_record": lambda: tools.read_record("missing", "es"),
     }
     expected = {
         "write_note": "error 4: token incorrecto",
@@ -306,6 +344,8 @@ def test_every_tool_localises_its_failure() -> None:
         "sql_execute": "error 4: token incorrecto",
         "verify_token": "error 4: firma",
         "complete": "error 3: sin fixture",
+        "save_record": "error 4: token incorrecto",
+        "read_record": "error 3: falta registro missing",
     }
     for name, call in calls.items():
         if call is not None:
@@ -326,9 +366,10 @@ def test_default_confirm_token_never_matches_any_gated_tool() -> None:
         lambda: tools.delete_note("n"),
         lambda: tools.put_object("bucket-1", "k", "b"),
         lambda: tools.sql_execute("select 1"),
+        lambda: tools.save_record("r", "t"),
     ):
         assert str(failure(call)) == "error 4: bad token"
-    assert len(audit.events) == 3
+    assert len(audit.events) == 4
 
 
 def test_unavailable_write_token_never_matches() -> None:

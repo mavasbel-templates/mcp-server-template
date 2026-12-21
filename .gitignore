@@ -11,5 +11,6 @@ htmlcov/
 dist/
 *.egg-info/
 .env
+app.sqlite
 mutants/
 .mutmut-cache

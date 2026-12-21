@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 from ..domain.completion import CompletionRequest, CompletionResponse
@@ -49,6 +50,20 @@ class SqlPort(Protocol):
     def execute(self, sql: str, params: Sequence[SqlParam]) -> int: ...
 
     def query(self, sql: str, params: Sequence[SqlParam]) -> list[dict[str, Any]]: ...
+
+
+@dataclass(frozen=True)
+class Record:
+    """Persistence abstraction: the only record type application and domain use."""
+
+    name: str
+    text: str
+
+
+class PersistencePort(Protocol):
+    def save(self, record: Record) -> None: ...
+
+    def load(self, name: str) -> Record | None: ...
 
 
 class TokenVerifierPort(Protocol):

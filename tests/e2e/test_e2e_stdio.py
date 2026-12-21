@@ -53,7 +53,7 @@ def session(send: IO[str], receive: IO[str]) -> list[dict[str, Any]]:
 
 def check(replies: list[dict[str, Any]]) -> None:
     assert replies[0]["result"]["serverInfo"]["name"] == "mcp-server-template"
-    assert len(replies[1]["result"]["tools"]) == 12
+    assert len(replies[1]["result"]["tools"]) == 14
     assert replies[2]["result"]["structuredContent"] == {"result": "¡Hola, Ana!"}
     denied = replies[3]["result"]
     assert denied["isError"] is True

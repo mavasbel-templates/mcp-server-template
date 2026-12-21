@@ -6,6 +6,8 @@ Rules:
 3. an infrastructure adapter never imports another adapter (shared helper `atomic` excepted);
    it may import the standard library, domain, application.ports and the MCP SDK (server only).
 4. only main reads the environment (`os.environ`, `os.getenv`, `os.putenv`).
+5. persistence imports only the standard library, domain, application.ports, persistence
+   and the ORM/migration libraries SQLModel, SQLAlchemy and Alembic.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parent.parent / "src" / "mcp_server_template"
 STDLIB = sys.stdlib_module_names
 HELPERS = {"atomic"}
+ORM_LIBRARIES = {"sqlmodel", "sqlalchemy", "alembic"}
 
 
 def imports(tree: ast.Module, layer: str) -> list[str]:
@@ -66,6 +69,14 @@ def violations(path: Path) -> list[str]:
                     problems.append(f"{name}: adapter imports {module}")
             elif not inside and (top != "mcp" or path.stem != "server"):
                 problems.append(f"{name}: adapter imports third-party {module}")
+        elif layer == "persistence":
+            if inside:
+                if target not in ("domain", "persistence") and module != (
+                    "mcp_server_template.application.ports"
+                ):
+                    problems.append(f"{name}: persistence imports {module}")
+            elif top not in ORM_LIBRARIES:
+                problems.append(f"{name}: persistence imports third-party {module}")
     return problems
 
 

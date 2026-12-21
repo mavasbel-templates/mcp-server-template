@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from support import HMAC_KEY, ISSUER, b64, good_claims, make_token, raises
 
-from mcp_server_template.domain import completion, keys, locale, notes, secrets, token
+from mcp_server_template.domain import completion, keys, locale, notes, records, secrets, token
 from mcp_server_template.domain.errors import (
     BadInputError,
     ComplianceError,
@@ -55,6 +55,19 @@ def test_authorize_write() -> None:
     notes.authorize_write(True, "expected", "expected")
     assert notes.WriteDeniedError.exit_code == 4
     assert notes.NoteNotFoundError.exit_code == 3
+
+
+# records (UC-MCP-ORM) -------------------------------------------------------
+
+
+def test_record_name_trims_and_validates() -> None:
+    """UC-MCP-ORM-01: a record name is trimmed and shares the key grammar."""
+    assert records.record_name("  welcome ") == "welcome"
+    with raises(BadInputError, "record.name_invalid", name="a/b"):
+        records.record_name(" a/b ")
+    with raises(BadInputError, "key.invalid", key=".."):
+        records.record_name("..")
+    assert records.RecordNotFoundError.exit_code == 3
 
 
 # keys ----------------------------------------------------------------------

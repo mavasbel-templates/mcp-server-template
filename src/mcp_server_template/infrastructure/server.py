@@ -45,6 +45,8 @@ def build_server(tools: Tools) -> MCPServer:
         (tools.sql_execute, "SQL execute (gated)", WRITE_ONCE),
         (tools.verify_token, "Verify token", READ),
         (tools.complete, "Complete", READ),
+        (tools.save_record, "Save record (gated)", WRITE),
+        (tools.read_record, "Read record", READ),
     ]
     for tool, title, hints in registrations:
         server.tool(title=title, annotations=hints)(guarded(tool))

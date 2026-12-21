@@ -29,6 +29,8 @@ from mcp_server_template.infrastructure.memory_object_store import MemoryObjectS
 from mcp_server_template.infrastructure.memory_store import MemoryStore
 from mcp_server_template.infrastructure.vault_shape_secrets import VaultShapeSecrets
 from mcp_server_template.main import run
+from mcp_server_template.persistence.memory import MemoryPersistence
+from mcp_server_template.persistence.sqlmodel_adapter import SqlModelPersistence
 
 TITLES = {
     "greet": ("Greet", True, True),
@@ -43,6 +45,8 @@ TITLES = {
     "sql_execute": ("SQL execute (gated)", False, False),
     "verify_token": ("Verify token", True, True),
     "complete": ("Complete", True, True),
+    "save_record": ("Save record (gated)", False, True),
+    "read_record": ("Read record", True, True),
 }
 
 
@@ -107,6 +111,8 @@ def test_builders_select_adapters(tmp_path: Path) -> None:
     assert isinstance(
         run.build_objects({"OBJECT_BACKEND": "file", "OBJECT_ROOT": root}), FileObjectStore
     )
+    assert isinstance(run.build_persistence({}), SqlModelPersistence)
+    assert isinstance(run.build_persistence({"PERSISTENCE_BACKEND": "memory"}), MemoryPersistence)
     assert isinstance(run.build_completion({}), FixtureCompletion)
     assert isinstance(
         run.build_completion(
@@ -137,6 +143,26 @@ def test_build_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     closed = run.build_secrets({"SECRETS_BACKEND": "vault-shape", "SECRETS_FILE": "v.json"}, audit)
     with raises(ComplianceError, "secret.denied", path="p"):
         closed.get("p#k")
+
+
+def test_build_persistence_arguments(monkeypatch: pytest.MonkeyPatch) -> None:
+    """UC-MCP-ORM-01 / UC-MCP-ORM-N1: default and explicit database paths and backend choice."""
+    captured: list[Any] = []
+    monkeypatch.setattr(run, "SqlModelPersistence", lambda database: captured.append(database))
+    assert run.build_persistence({}) is None
+    assert run.build_persistence({"PERSISTENCE_BACKEND": "sqlite"}) is None
+    assert run.build_persistence({"PERSISTENCE_DATABASE": "custom.sqlite"}) is None
+    assert captured == [":memory:", ":memory:", "custom.sqlite"]
+    assert run.build_persistence({"PERSISTENCE_BACKEND": "memory"}) is not None
+    with raises(BadInputError, "config.invalid", name="PERSISTENCE_BACKEND"):
+        run.build_persistence({"PERSISTENCE_BACKEND": "nope"})
+    first = SqlModelPersistence(":memory:")
+    second = SqlModelPersistence(":memory:")
+    from mcp_server_template.application.ports import Record
+
+    first.save(Record("x", "one"))
+    assert first.load("x") == Record("x", "one")
+    assert second.load("x") is None
 
 
 def test_build_completion_negatives() -> None:
@@ -275,6 +301,7 @@ def test_first_option_is_accepted_explicitly(tmp_path: Path) -> None:
     assert isinstance(run.build_locale({"LOCALE_BACKEND": "file"}), JsonFileLocale)
     assert isinstance(run.build_store({"STORE_BACKEND": "memory"}), MemoryStore)
     assert isinstance(run.build_objects({"OBJECT_BACKEND": "memory"}), MemoryObjectStore)
+    assert isinstance(run.build_persistence({"PERSISTENCE_BACKEND": "sqlite"}), SqlModelPersistence)
     assert isinstance(run.build_completion({"LLM_BACKEND": "fixture"}), FixtureCompletion)
     audit = StderrAuditLog()
     assert isinstance(run.build_secrets({"SECRETS_BACKEND": "envfile"}, audit), EnvFileSecrets)
@@ -307,6 +334,7 @@ def test_build_tools_wires_every_port(tmp_path: Path) -> None:
     assert isinstance(ports.secrets, VaultShapeSecrets)
     assert ports.secrets._audit is ports.audit
     assert isinstance(ports.objects, FileObjectStore)
+    assert isinstance(ports.persistence, SqlModelPersistence)
     assert ports.completion._path == Path("f.jsonl")  # type: ignore[attr-defined]
 
 

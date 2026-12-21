@@ -342,6 +342,45 @@ def test_fixture_completion(tmp_path: Path) -> None:
         FixtureCompletion(tmp_path / "absent").complete(REQUEST)
 
 
+def test_sqlmodel_persistence_and_migrations(tmp_path: Path) -> None:
+    """UC-MCP-ORM-01 / UC-MCP-ORM-N1: SQLModel save/load, Alembic upgrade/downgrade, errors."""
+    from mcp_server_template.application.ports import Record
+    from mcp_server_template.persistence.migrate import check, downgrade, upgrade
+    from mcp_server_template.persistence.sqlmodel_adapter import (
+        SqlModelPersistence,
+        create_engine_for,
+    )
+
+    memory = SqlModelPersistence(":memory:")
+    assert memory.load("x") is None
+    memory.save(Record("x", "one"))
+    memory.save(Record("x", "two"))
+    assert memory.load("x") == Record("x", "two")
+
+    database = tmp_path / "app.sqlite"
+    adapter = SqlModelPersistence(str(database))
+    adapter.save(Record("welcome", "one"))
+    adapter.save(Record("welcome", "two"))
+    assert adapter.load("welcome") == Record("welcome", "two")
+    engine = create_engine_for(str(database))
+    check(engine)
+    downgrade(engine)
+    with raises(BadInputError, "persistence.schema_drift"):
+        check(engine)
+    with raises(MissingError, "persistence.unavailable"):
+        adapter.save(Record("welcome", "three"))
+    with raises(MissingError, "persistence.unavailable"):
+        adapter.load("welcome")
+    upgrade(engine)
+    assert adapter.load("welcome") is None
+    missing = str(tmp_path / "absent" / "db.sqlite")
+    with raises(MissingError, "persistence.unavailable"):
+        SqlModelPersistence(missing)
+    for direction in (upgrade, downgrade, check):
+        with raises(MissingError, "persistence.unavailable"):
+            direction(create_engine_for(missing))
+
+
 class FakeResponse(io.BytesIO):
     def __enter__(self) -> FakeResponse:
         return self

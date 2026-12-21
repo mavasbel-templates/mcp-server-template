@@ -8,7 +8,7 @@ if grep -rEn '(ghp_|gho_|github_pat_|sk-|AKIA|xox[bap]-|-----BEGIN [A-Z ]*PRIVAT
 	--include='*.py' --include='*.json' --include='*.md' --include='*.sh' --include='*.example' \
 	--include='*.yml' --include='*.toml' \
 	--exclude=check_secrets.sh --exclude-dir=.git --exclude-dir=.venv \
-	src tests scripts docs-reference server.json pyproject.toml README.md .env.example .github 2>/dev/null; then
+	src tests scripts persistence docs-reference server.json pyproject.toml README.md .env.example .github 2>/dev/null; then
 	echo "SECRET FINDINGS PRESENT" >&2
 	fail=1
 fi
@@ -16,7 +16,7 @@ if grep -rEn '/Users/|/private/|/home/' \
 	--include='*.py' --include='*.json' --include='*.md' --include='*.sh' --include='*.example' \
 	--include='*.yml' --include='*.toml' \
 	--exclude=check_secrets.sh --exclude-dir=.git --exclude-dir=.venv \
-	src tests scripts docs-reference server.json pyproject.toml README.md .env.example .github 2>/dev/null |
+	src tests scripts persistence docs-reference server.json pyproject.toml README.md .env.example .github 2>/dev/null |
 	grep -v Binary; then
 	echo "ABSOLUTE-PATH FINDINGS PRESENT" >&2
 	fail=1

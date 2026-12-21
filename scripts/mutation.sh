@@ -19,12 +19,13 @@ trap 'rm -rf "$run_tmp" "$root/mutants"' EXIT
 py="$(uv run python -c 'import sys; print(sys.executable)')"
 work="$run_tmp/work"
 mkdir -p "$work"
-cp -R "$root/src" "$root/tests" "$work/"
+cp -R "$root/src" "$root/tests" "$root/persistence" "$work/"
 {
 	sed '/^\[tool\.mutmut\]/,$d' "$root/pyproject.toml"
 	cat <<'EOF'
 [tool.mutmut]
 source_paths = ["src/mcp_server_template"]
+also_copy = ["persistence"]
 pytest_add_cli_args_test_selection = ["tests/unit", "tests/component"]
 EOF
 } >"$work/pyproject.toml"

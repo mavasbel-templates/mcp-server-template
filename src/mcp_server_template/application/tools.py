@@ -9,11 +9,14 @@ from typing import Any
 from ..domain.completion import CompletionRequest, Message
 from ..domain.errors import AppError, BadInputError
 from ..domain.notes import NOTES_PREFIX, NoteNotFoundError, authorize_write, note_key, note_name
+from ..domain.records import RecordNotFoundError, record_name
 from .ports import (
     AuditLog,
     CompletionPort,
     LocalePort,
     ObjectStorePort,
+    PersistencePort,
+    Record,
     SecretsPort,
     SqlParam,
     SqlPort,
@@ -40,6 +43,7 @@ class Ports:
     sql: SqlPort
     verifier: TokenVerifierPort
     completion: CompletionPort
+    persistence: PersistencePort
 
 
 class ToolFailure(Exception):
@@ -142,6 +146,31 @@ class Tools:
     def secret_status(self, name: str, locale: str | None = None) -> str:
         """Report a secret as a masked value; the value itself is never returned."""
         return self._run(locale, lambda: str(self._ports.secrets.get(name)))
+
+    def _save_record(self, name: str, text: str, confirm_token: str | None) -> str:
+        if not text.strip():
+            raise BadInputError("record.text_blank")
+        self._authorize("save_record", name, confirm_token)
+        record = Record(record_name(name), text)
+        self._ports.persistence.save(record)
+        return record.name
+
+    def save_record(
+        self, name: str, text: str, confirm_token: str | None = None, locale: str | None = None
+    ) -> str:
+        """Persist a record (gated). Returns its validated name."""
+        return self._run(locale, lambda: self._save_record(name, text, confirm_token))
+
+    def _read_record(self, name: str) -> dict[str, str]:
+        clean = record_name(name)
+        record = self._ports.persistence.load(clean)
+        if record is None:
+            raise RecordNotFoundError("record.not_found", name=clean)
+        return {"name": record.name, "text": record.text}
+
+    def read_record(self, name: str, locale: str | None = None) -> dict[str, str]:
+        """Read a persisted record by name."""
+        return self._run(locale, lambda: self._read_record(name))
 
     def _put_object(
         self, bucket: str, key: str, body: str, content_type: str | None, confirm_token: str | None
