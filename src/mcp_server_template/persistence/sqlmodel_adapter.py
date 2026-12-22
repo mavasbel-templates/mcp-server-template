@@ -7,11 +7,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session
 
-from ..application.ports import Record
-from ..domain.errors import MissingError
-from .entity import RecordEntity
-from .mapper import to_entity, to_record
-from .migrate import upgrade
+from mcp_server_template.application.ports import Record
+from mcp_server_template.domain.errors import MissingError
+from mcp_server_template.persistence.entity import RecordEntity
+from mcp_server_template.persistence.mapper import to_entity, to_record
+from mcp_server_template.persistence.migrate import upgrade
 
 
 def create_engine_for(database: str) -> Engine:

@@ -6,8 +6,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from ..domain.completion import CompletionRequest, CompletionResponse
-from ..domain.secrets import Secret
+from mcp_server_template.domain.completion import CompletionRequest, CompletionResponse
+from mcp_server_template.domain.secrets import Secret
 
 SqlParam = str | int | float | None
 

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ..application.ports import Record
-from .entity import RecordEntity
+from mcp_server_template.application.ports import Record
+from mcp_server_template.persistence.entity import RecordEntity
 
 
 def to_entity(record: Record) -> RecordEntity:

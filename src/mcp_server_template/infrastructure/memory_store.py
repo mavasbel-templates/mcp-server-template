@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ..domain.keys import validate_key, with_prefix
+from mcp_server_template.domain.keys import validate_key, with_prefix
 
 
 class MemoryStore:

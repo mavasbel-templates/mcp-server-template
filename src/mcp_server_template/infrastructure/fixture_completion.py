@@ -4,8 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..domain.completion import CompletionRequest, CompletionResponse, match_fixture
-from ..domain.errors import MissingError
+from mcp_server_template.domain.completion import (
+    CompletionRequest,
+    CompletionResponse,
+    match_fixture,
+)
+from mcp_server_template.domain.errors import MissingError
 
 
 class FixtureCompletion:

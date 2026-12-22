@@ -6,7 +6,7 @@ import hashlib
 import re
 from collections.abc import Iterable
 
-from .errors import BadInputError
+from mcp_server_template.domain.errors import BadInputError
 
 _SEGMENT = re.compile(r"[A-Za-z0-9._-]+")
 _BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]")

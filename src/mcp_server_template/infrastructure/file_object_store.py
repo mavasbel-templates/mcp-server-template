@@ -8,9 +8,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from ..domain.errors import BadInputError, MissingError
-from ..domain.keys import etag, validate_bucket, validate_key
-from .atomic import atomic_write
+from mcp_server_template.domain.errors import BadInputError, MissingError
+from mcp_server_template.domain.keys import etag, validate_bucket, validate_key
+from mcp_server_template.infrastructure.atomic import atomic_write
 
 META_SUFFIX = ".meta.json"
 

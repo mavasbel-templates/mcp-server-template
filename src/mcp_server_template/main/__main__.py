@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from .run import main
+from mcp_server_template.main.run import main
 
 if __name__ == "__main__":
     sys.exit(main())

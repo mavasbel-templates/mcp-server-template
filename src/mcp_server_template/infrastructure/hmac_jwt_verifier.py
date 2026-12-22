@@ -8,9 +8,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from ..application.ports import ClockPort
-from ..domain.secrets import Secret
-from ..domain.token import verify_hs256
+from mcp_server_template.application.ports import ClockPort
+from mcp_server_template.domain.secrets import Secret
+from mcp_server_template.domain.token import verify_hs256
 
 
 class HmacJwtVerifier:

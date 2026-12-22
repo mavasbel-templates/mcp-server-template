@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 
-from .errors import BadInputError, MissingError
+from mcp_server_template.domain.errors import BadInputError, MissingError
 
 DEFAULT_TAG = "en"
 _PLACEHOLDER = re.compile(r"\{(\w+)\}")

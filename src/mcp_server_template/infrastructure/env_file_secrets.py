@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..domain.errors import MissingError
-from ..domain.secrets import Secret, parse_env_file
+from mcp_server_template.domain.errors import MissingError
+from mcp_server_template.domain.secrets import Secret, parse_env_file
 
 
 class EnvFileSecrets:

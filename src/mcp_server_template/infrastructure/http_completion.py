@@ -6,13 +6,13 @@ import json
 import urllib.error
 import urllib.request
 
-from ..domain.completion import (
+from mcp_server_template.domain.completion import (
     CompletionRequest,
     CompletionResponse,
     parse_response,
     request_document,
 )
-from ..domain.errors import BadInputError, MissingError
+from mcp_server_template.domain.errors import BadInputError, MissingError
 
 
 class HttpCompletion:

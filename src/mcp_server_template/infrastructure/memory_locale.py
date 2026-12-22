@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from ..domain.locale import Bundle, lookup, negotiate
+from mcp_server_template.domain.locale import Bundle, lookup, negotiate
 
 
 class MemoryLocale:

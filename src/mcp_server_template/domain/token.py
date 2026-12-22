@@ -8,7 +8,7 @@ import hmac
 import json
 from typing import Any
 
-from .errors import BadInputError, ComplianceError
+from mcp_server_template.domain.errors import BadInputError, ComplianceError
 
 
 def _decode(segment: str) -> bytes:

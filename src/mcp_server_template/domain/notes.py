@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import hmac
 
-from .errors import BadInputError, ComplianceError, MissingError
-from .keys import validate_key
+from mcp_server_template.domain.errors import BadInputError, ComplianceError, MissingError
+from mcp_server_template.domain.keys import validate_key
 
 NOTES_PREFIX = "notes/"
 

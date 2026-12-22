@@ -9,7 +9,7 @@ from pathlib import Path
 
 from mcp.server import MCPServer
 
-from ..application.ports import (
+from mcp_server_template.application.ports import (
     CompletionPort,
     LocalePort,
     ObjectStorePort,
@@ -17,26 +17,26 @@ from ..application.ports import (
     SecretsPort,
     StorePort,
 )
-from ..application.tools import Ports, Settings, Tools
-from ..domain.errors import AppError, BadInputError, MissingError
-from ..domain.messages import EN
-from ..infrastructure.audit import StderrAuditLog
-from ..infrastructure.clock import SystemClock
-from ..infrastructure.env_file_secrets import EnvFileSecrets
-from ..infrastructure.file_object_store import FileObjectStore
-from ..infrastructure.file_store import FileStore
-from ..infrastructure.fixture_completion import FixtureCompletion
-from ..infrastructure.hmac_jwt_verifier import HmacJwtVerifier
-from ..infrastructure.http_completion import HttpCompletion
-from ..infrastructure.json_file_locale import JsonFileLocale
-from ..infrastructure.memory_locale import MemoryLocale
-from ..infrastructure.memory_object_store import MemoryObjectStore
-from ..infrastructure.memory_store import MemoryStore
-from ..infrastructure.server import build_server
-from ..infrastructure.sqlite_sql import SqliteSql
-from ..infrastructure.vault_shape_secrets import VaultShapeSecrets
-from ..persistence.memory import MemoryPersistence
-from ..persistence.sqlmodel_adapter import SqlModelPersistence
+from mcp_server_template.application.tools import Ports, Settings, Tools
+from mcp_server_template.domain.errors import AppError, BadInputError, MissingError
+from mcp_server_template.domain.messages import EN
+from mcp_server_template.infrastructure.audit import StderrAuditLog
+from mcp_server_template.infrastructure.clock import SystemClock
+from mcp_server_template.infrastructure.env_file_secrets import EnvFileSecrets
+from mcp_server_template.infrastructure.file_object_store import FileObjectStore
+from mcp_server_template.infrastructure.file_store import FileStore
+from mcp_server_template.infrastructure.fixture_completion import FixtureCompletion
+from mcp_server_template.infrastructure.hmac_jwt_verifier import HmacJwtVerifier
+from mcp_server_template.infrastructure.http_completion import HttpCompletion
+from mcp_server_template.infrastructure.json_file_locale import JsonFileLocale
+from mcp_server_template.infrastructure.memory_locale import MemoryLocale
+from mcp_server_template.infrastructure.memory_object_store import MemoryObjectStore
+from mcp_server_template.infrastructure.memory_store import MemoryStore
+from mcp_server_template.infrastructure.server import build_server
+from mcp_server_template.infrastructure.sqlite_sql import SqliteSql
+from mcp_server_template.infrastructure.vault_shape_secrets import VaultShapeSecrets
+from mcp_server_template.persistence.memory import MemoryPersistence
+from mcp_server_template.persistence.sqlmodel_adapter import SqlModelPersistence
 
 PACKAGE = Path(__file__).resolve().parent.parent
 # Default paths are constants: on case-insensitive file systems a case mutant of a path

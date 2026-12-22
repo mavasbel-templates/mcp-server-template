@@ -43,6 +43,9 @@ def violations(path: Path) -> list[str]:
     tree = ast.parse(source)
     problems: list[str] = []
     name = path.relative_to(PACKAGE.parent)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level:
+            problems.append(f"{name}:{node.lineno}: relative import (use mcp_server_template.*)")
     if layer != "main" and ("os.environ" in source or "getenv" in source or "putenv" in source):
         problems.append(f"{name}: reads the environment outside main")
     for module in imports(tree, layer):

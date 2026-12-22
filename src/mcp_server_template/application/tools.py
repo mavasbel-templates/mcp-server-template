@@ -6,11 +6,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ..domain.completion import CompletionRequest, Message
-from ..domain.errors import AppError, BadInputError
-from ..domain.notes import NOTES_PREFIX, NoteNotFoundError, authorize_write, note_key, note_name
-from ..domain.records import RecordNotFoundError, record_name
-from .ports import (
+from mcp_server_template.application.ports import (
     AuditLog,
     CompletionPort,
     LocalePort,
@@ -23,6 +19,16 @@ from .ports import (
     StorePort,
     TokenVerifierPort,
 )
+from mcp_server_template.domain.completion import CompletionRequest, Message
+from mcp_server_template.domain.errors import AppError, BadInputError
+from mcp_server_template.domain.notes import (
+    NOTES_PREFIX,
+    NoteNotFoundError,
+    authorize_write,
+    note_key,
+    note_name,
+)
+from mcp_server_template.domain.records import RecordNotFoundError, record_name
 
 
 @dataclass(frozen=True)

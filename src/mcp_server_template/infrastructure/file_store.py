@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ..domain.errors import MissingError
-from ..domain.keys import validate_key, with_prefix
-from .atomic import atomic_write
+from mcp_server_template.domain.errors import MissingError
+from mcp_server_template.domain.keys import validate_key, with_prefix
+from mcp_server_template.infrastructure.atomic import atomic_write
 
 
 class FileStore:

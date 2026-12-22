@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ..domain.errors import MissingError
-from ..domain.keys import etag, validate_bucket, validate_key
+from mcp_server_template.domain.errors import MissingError
+from mcp_server_template.domain.keys import etag, validate_bucket, validate_key
 
 
 class MemoryObjectStore:

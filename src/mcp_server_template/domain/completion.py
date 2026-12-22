@@ -6,7 +6,7 @@ import json
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from .errors import BadInputError, MissingError
+from mcp_server_template.domain.errors import BadInputError, MissingError
 
 
 @dataclass(frozen=True)

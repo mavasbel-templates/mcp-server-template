@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from .errors import BadInputError, MissingError
-from .keys import validate_key
+from mcp_server_template.domain.errors import BadInputError, MissingError
+from mcp_server_template.domain.keys import validate_key
 
 
 class RecordNotFoundError(MissingError):

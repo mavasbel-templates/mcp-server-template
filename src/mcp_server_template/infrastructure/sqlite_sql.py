@@ -9,8 +9,8 @@ import sqlite3
 from collections.abc import Sequence
 from typing import Any
 
-from ..application.ports import SqlParam
-from ..domain.errors import BadInputError, MissingError
+from mcp_server_template.application.ports import SqlParam
+from mcp_server_template.domain.errors import BadInputError, MissingError
 
 
 class SqliteSql:

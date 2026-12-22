@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 
-from .errors import BadInputError
+from mcp_server_template.domain.errors import BadInputError
 
 _ENV_LINE = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)")
 

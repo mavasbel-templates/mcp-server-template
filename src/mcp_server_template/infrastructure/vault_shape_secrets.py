@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Collection
 from pathlib import Path
 
-from ..application.ports import AuditLog
-from ..domain.errors import ComplianceError, MissingError
-from ..domain.secrets import Secret, parse_vault_shape, split_name
+from mcp_server_template.application.ports import AuditLog
+from mcp_server_template.domain.errors import ComplianceError, MissingError
+from mcp_server_template.domain.secrets import Secret, parse_vault_shape, split_name
 
 
 class VaultShapeSecrets:

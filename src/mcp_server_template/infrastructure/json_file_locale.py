@@ -6,8 +6,8 @@ import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from ..domain.errors import BadInputError
-from ..domain.locale import Bundle, lookup, negotiate, validate_bundle
+from mcp_server_template.domain.errors import BadInputError
+from mcp_server_template.domain.locale import Bundle, lookup, negotiate, validate_bundle
 
 
 class JsonFileLocale:

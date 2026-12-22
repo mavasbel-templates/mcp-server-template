@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..application.ports import Record
+from mcp_server_template.application.ports import Record
 
 
 class MemoryPersistence:
